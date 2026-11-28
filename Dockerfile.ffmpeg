@@ -11,7 +11,17 @@ EOF
 
 RUN apt update \
 && apt build-dep -y ffmpeg \
-&& apt install -y git
+&& apt install -y git wget xz-utils rsync
+
+# Kernel 7.0 uapi headers: bookworm's linux-libc-dev (6.1) lacks the
+# V4L2_CID_STATELESS_HEVC_EXT_SPS_{ST,LT}_RPS controls. Without them the
+# RPS code in FFmpeg is silently compiled out by #ifdef.
+RUN cd /tmp \
+&& wget -q https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.0.tar.xz \
+&& tar xf linux-7.0.tar.xz \
+&& make -C linux-7.0 ARCH=arm64 INSTALL_HDR_PATH=/opt/khdr headers_install \
+&& rm -rf linux-7.0 linux-7.0.tar.xz \
+&& grep -q V4L2_CID_STATELESS_HEVC_EXT_SPS_ST_RPS /opt/khdr/include/linux/v4l2-controls.h
 
 # Override original x264.pc to use static linking
 RUN mkdir -p /tmp/ffbuild/pkgconfig/
@@ -20,8 +30,10 @@ ADD static-x264.pc /tmp/ffbuild/pkgconfig/x264.pc
 RUN rm /usr/lib/aarch64-linux-gnu/libx264.so*
 ENV PKG_CONFIG_PATH=/tmp/ffbuild/pkgconfig
 
+# Kwiboo's v4l2-request-n8.1 + "avcodec/v4l2request: add HEVC extended SPS RPS controls"
 RUN cd /tmp \
-&& git clone --depth 1 https://code.ffmpeg.org/Kwiboo/FFmpeg.git -b v4l2-request-n8.0.1 ffmpeg \
+&& git clone --depth 1 https://github.com/ryanfitz/FFmpeg.git -b rk3588-hevc-rps-controls ffmpeg \
 && cd ffmpeg \
 && ./configure --enable-gpl --enable-version3 --disable-debug --disable-libxcb --disable-xlib --disable-alsa --disable-sndio --disable-vdpau --enable-libx264 \
+   --extra-cflags=-I/opt/khdr/include \
 && make -j4
