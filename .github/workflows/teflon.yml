@@ -3,6 +3,7 @@ name: Mesa Teflon Delegate
 on:
   push:
     branches: [ "master" ]
+    tags: [ "mesa-*" ]
   pull_request:
     branches: [ "master" ]
 
@@ -12,16 +13,31 @@ jobs:
 
     runs-on: ubuntu-24.04-arm
 
+    permissions:
+      contents: write   # needed to create the release
+
     steps:
     - uses: actions/checkout@v4
+
     - name: Build the Docker image
       run: docker build . --file Dockerfile --tag binaries:latest
+
     - name: Extract artifacts
       run: |
         docker create --name binaries binaries:latest
         docker cp binaries:/tmp/libteflon.so /tmp/
         docker rm binaries
+
+    # Test builds from branches/PRs, downloadable from the workflow run
     - uses: actions/upload-artifact@v4
       with:
         name: libteflon.so
         path: /tmp/libteflon.so
+        retention-days: 7
+
+    # Tagged builds (e.g. mesa-26.2.8) become a release; the NVR downloads from here
+    - name: Publish release
+      if: startsWith(github.ref, 'refs/tags/')
+      uses: softprops/action-gh-release@v2
+      with:
+        files: /tmp/libteflon.so
